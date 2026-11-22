@@ -1,0 +1,19 @@
+model,dE_ab,ssim,colourful_pct,diff_vs_grey,wilcoxon_p,verdict
+condunet_real,11.48,0.9368,66.8,-3.64,4.82e-05,beats grey
+condunet_r2_real,11.51,0.9393,56.8,-3.61,1.57e-05,beats grey
+condunet_r2_shuffled,11.64,0.9383,56.8,-3.48,3.67e-05,beats grey
+condunet_reflect_real,11.97,0.9406,43.7,-3.15,6.52e-06,beats grey
+condunet_shuffled,12.08,0.9339,65.5,-3.04,0.000426,beats grey
+condunet_r2_none,12.10,0.9409,49.3,-3.02,7.23e-05,beats grey
+condunet_reflect_shuffled,12.13,0.9396,44.3,-2.99,1.88e-05,beats grey
+condunet_reflect_none,12.79,0.9417,34.1,-2.33,5.91e-05,beats grey
+condunet_none,12.81,0.9338,63.1,-2.31,0.00138,beats grey
+grey_reference,15.12,0.9442,0.0,+0.00,nan,reference
+sd768_generic,15.97,0.9230,41.7,+0.85,0.197,indistinguishable
+siggraph17,16.35,0.9374,88.7,+1.23,0.00948,indistinguishable
+sd768_none,17.92,0.9159,58.4,+2.80,4.08e-07,loses to grey
+siggraph17_pre,18.25,0.9131,77.6,+3.14,0.000122,loses to grey
+eccv16,19.84,0.9121,109.4,+4.72,2.99e-08,loses to grey
+sd768_real,19.92,0.8919,89.8,+4.80,1.04e-07,loses to grey
+sd768_shuffled,20.10,0.8922,84.0,+4.98,4.63e-07,loses to grey
+eccv16_pre,22.55,0.8785,109.0,+7.43,6.79e-09,loses to grey
