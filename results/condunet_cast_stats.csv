@@ -1,0 +1,15 @@
+subset,n,A,B,question,mean_A,mean_B,diff_B_minus_A,ci_lo,ci_hi,A_better,p_wilcoxon,p_bonferroni
+all,57,cast_real_oracle,cast_real_wrong,responds to the token (oracle vs wrong),9.4837,16.7572,7.2734,5.9235,8.6852,55,3.371e-10,2.36e-09
+all,57,cast_real_oracle,cast_real_none,worth of one word (oracle vs none),9.4837,11.6295,2.1457,1.2639,3.1128,42,2.412e-05,0.0001688
+all,57,cast_shuffled_oracle,cast_shuffled_wrong,"oracle vs wrong, shuffled captions",9.3493,16.8347,7.4854,6.1643,8.8624,55,1.401e-10,9.809e-10
+all,57,cast_shuffled_oracle,cast_shuffled_none,"oracle vs none, shuffled captions",9.3493,11.5268,2.1775,1.3315,3.0979,40,6.991e-05,0.0004894
+all,57,cast_real_oracle,cast_shuffled_oracle,"worth of the title, with token",9.4837,9.3493,-0.1344,-0.783,0.4884,33,0.902,1.0
+all,57,cast_real_none,cast_shuffled_none,"worth of the title, no token (#18 replication)",11.6295,11.5268,-0.1027,-0.697,0.4595,33,0.7237,1.0
+all,57,cast_real_oracle,reflect_real,token model vs reflect model (both real captions),9.4837,11.9735,2.4898,1.4232,3.6324,44,8.456e-06,5.92e-05
+non_autochrome,53,cast_real_oracle,cast_real_wrong,responds to the token (oracle vs wrong),9.8064,17.0779,7.2715,5.8016,8.7929,51,1.608e-09,1.125e-08
+non_autochrome,53,cast_real_oracle,cast_real_none,worth of one word (oracle vs none),9.8064,12.0142,2.2078,1.2453,3.2291,39,4.928e-05,0.000345
+non_autochrome,53,cast_shuffled_oracle,cast_shuffled_wrong,"oracle vs wrong, shuffled captions",9.7034,17.1844,7.481,6.0827,8.9549,51,7.006e-10,4.904e-09
+non_autochrome,53,cast_shuffled_oracle,cast_shuffled_none,"oracle vs none, shuffled captions",9.7034,11.8901,2.1867,1.2679,3.1852,36,0.0002696,0.001887
+non_autochrome,53,cast_real_oracle,cast_shuffled_oracle,"worth of the title, with token",9.8064,9.7034,-0.103,-0.7864,0.5621,30,0.8629,1.0
+non_autochrome,53,cast_real_none,cast_shuffled_none,"worth of the title, no token (#18 replication)",12.0142,11.8901,-0.1241,-0.7602,0.4987,31,0.7466,1.0
+non_autochrome,53,cast_real_oracle,reflect_real,token model vs reflect model (both real captions),9.8064,12.3948,2.5884,1.4549,3.8143,41,1.942e-05,0.0001359

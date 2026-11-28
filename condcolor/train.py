@@ -17,6 +17,12 @@ Usage
   python -m condcolor.train --epochs 80 --run condunet_e80
   python -m condcolor.train --no-text --run unet_notext  # same UNet without cross-attention
   python -m condcolor.train --resume                     # continue from last.pt
+
+Cast token (#32): --tokens adds the cool/neutral/warm token (splits/cast_tokens.csv) through
+FiLM; with probability --token-dropout it is replaced by the "no token" slot, so one checkpoint
+covers oracle / wrong / none at inference. --init-from warm-starts from an earlier checkpoint
+(the new token layers start as the identity, so epoch 1 behaves exactly like that model).
+  python -m condcolor.train --run condunet_cast --tokens --init-from checkpoints/condunet_reflect/best.pt --epochs 15
 """
 
 import argparse
@@ -41,17 +47,19 @@ from condcolor.protocol import load_truth, score_image, split_ids, summarise
 
 
 def collate(items):
-    return {k: torch.stack([it[k] for it in items]) for k in ("L", "ab", "text", "text_mask")}
+    return {k: torch.stack([it[k] for it in items]) for k in ("L", "ab", "text", "text_mask", "token")}
 
 
 @torch.no_grad()
-def validate(net, table, ids, dev):
+def validate(net, table, ids, dev, tokens=None):
+    """Val dE_ab with the real caption (and the oracle token when the model has tokens)."""
     net.eval()
     rows = []
     for iid in ids:
         feat, mask = table[iid]
         truth = load_truth(iid)
-        rows.append(score_image(truth, predict_rgb(net, truth, feat, mask, dev=dev)))
+        tok = tokens[iid] if tokens else None
+        rows.append(score_image(truth, predict_rgb(net, truth, feat, mask, dev=dev, token=tok)))
     net.train()
     return summarise(rows)
 
@@ -75,6 +83,9 @@ def main():
     ap.add_argument("--no-text", action="store_true", help="UNet without cross-attention (control / #21)")
     ap.add_argument("--padding", default="reflect", choices=["reflect", "zeros"],
                     help="conv padding; 'zeros' reproduces the first two runs (corner-patch artifact)")
+    ap.add_argument("--tokens", action="store_true", help="cast-token conditioning (#32)")
+    ap.add_argument("--token-dropout", type=float, default=0.2)
+    ap.add_argument("--init-from", help="warm-start weights from this checkpoint (new layers stay fresh)")
     ap.add_argument("--val-every", type=int, default=2)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--seed", type=int, default=693)
@@ -96,13 +107,25 @@ def main():
 
     table = text.load()
     train_ids, val_ids = split_ids("train"), split_ids("val")
-    ds = data.ColourPairs(train_ids, table, train=True, caption_mode="real", seed=args.seed)
+    tokens = data.load_tokens() if args.tokens else None
+    ds = data.ColourPairs(train_ids, table, train=True, caption_mode="real", seed=args.seed, tokens=tokens)
     dl = DataLoader(ds, batch_size=args.batch, shuffle=True, drop_last=True, collate_fn=collate,
                     num_workers=args.workers, persistent_workers=args.workers > 0)
     empty_feat, empty_mask = table[None]
 
-    model_args = {"use_text": not args.no_text, "padding": args.padding}
+    model_args = {"use_text": not args.no_text, "padding": args.padding,
+                  "n_tokens": len(data.TOKENS) if args.tokens else 0}
     net = CondUNet(**model_args).to(dev)
+    no_token = len(data.TOKENS)
+    if args.init_from and not args.resume:
+        src = torch.load(args.init_from, map_location="cpu")  # CPU: the optimiser state in it is ~250 MB
+        if src["model_args"].get("padding", "zeros") != args.padding:
+            raise SystemExit(f"{args.init_from} uses {src['model_args'].get('padding', 'zeros')} padding")
+        missing, unexpected = net.load_state_dict(src["model"], strict=False)
+        if unexpected or any("film" not in k and not k.startswith("token_emb") for k in missing):
+            raise SystemExit(f"checkpoint mismatch: missing {missing}, unexpected {unexpected}")
+        print(f"warm start from {args.init_from} (epoch {src['epoch']}); new layers: {len(missing)} tensors")
+        del src
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total = args.epochs * len(dl)
     start_epoch, best, rows = 1, float("inf"), []
@@ -114,6 +137,7 @@ def main():
         torch.set_rng_state(c["rng"])
         print(f"resumed {args.run} at epoch {start_epoch}")
     print(f"{args.run}: {count(net) / 1e6:.1f}M params, text={'off' if args.no_text else 'on'}, "
+          f"tokens={'on, dropout ' + str(args.token_dropout) if args.tokens else 'off'}, "
           f"{len(train_ids)} train / {len(val_ids)} val, {len(dl)} steps/epoch x {args.epochs} epochs, device {dev}")
 
     def save(path, epoch):
@@ -125,6 +149,8 @@ def main():
     for epoch in range(start_epoch, args.epochs + 1):
         net.train()
         losses = []
+        if dev == "cuda":
+            torch.cuda.reset_peak_memory_stats()
         for i, b in enumerate(dl):
             step = (epoch - 1) * len(dl) + i
             for g in opt.param_groups:
@@ -134,7 +160,11 @@ def main():
                 drop = torch.rand(b["L"].shape[0], device=dev) < args.caption_dropout
                 b["text"][drop] = empty_feat.to(dev)
                 b["text_mask"][drop] = empty_mask.to(dev)
-            pred = net(b["L"], b["text"], b["text_mask"])
+            token = None
+            if args.tokens:  # independent of caption dropout, so "no caption + token" is seen too
+                token = b["token"].clone()
+                token[torch.rand(token.shape[0], device=dev) < args.token_dropout] = no_token
+            pred = net(b["L"], b["text"], b["text_mask"], token)
             loss = F.l1_loss(pred, b["ab"])
             opt.zero_grad(set_to_none=True)
             loss.backward()
@@ -144,8 +174,10 @@ def main():
 
         row = {"epoch": epoch, "train_ab_err": round(float(np.mean(losses)), 3),
                "lr": f"{opt.param_groups[0]['lr']:.2e}", "minutes": round((time.time() - t0) / 60, 1)}
+        if dev == "cuda":  # for the efficiency table (#29)
+            row["peak_vram_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
         if epoch % args.val_every == 0 or epoch == args.epochs:
-            s = validate(net, table, val_ids, dev)
+            s = validate(net, table, val_ids, dev, tokens)
             row.update({f"val_{k}": round(v, 4) for k, v in s.items() if k != "n"})
             if s["delta_e_ab"] < best:
                 best = s["delta_e_ab"]

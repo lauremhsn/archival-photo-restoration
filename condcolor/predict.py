@@ -6,6 +6,7 @@ upsampled to the original size and combined with the original L. The PNGs this w
 through condcolor.protocol exactly like any other model's output.
 
 Caption modes (#18): real | none (empty caption) | shuffled (another image's caption).
+Token modes (#32, token models only): oracle | wrong | none  -> outputs/<run>_<captions>_<token>.
 
 Usage
   python -m condcolor.predict checkpoints/condunet/best.pt --split test --captions real
@@ -22,7 +23,7 @@ import torch.nn.functional as F
 from PIL import Image
 from skimage import color
 
-from condcolor import text
+from condcolor import data, text
 from condcolor.data import AB_SCALE
 from condcolor.model import CondUNet
 from condcolor.protocol import load_truth, split_ids
@@ -38,16 +39,32 @@ def caption_keys(ids, mode):
     raise ValueError(mode)
 
 
+def token_keys(ids, mode, seed=693):
+    """Cast-token index per image (#32). oracle = its own label; wrong = one of the other two
+    classes, drawn with a fixed seed; none = the "no token" slot."""
+    tokens = data.load_tokens()
+    if mode == "oracle":
+        return [tokens[i] for i in ids]
+    if mode == "none":
+        return [len(data.TOKENS)] * len(ids)
+    if mode == "wrong":
+        rng = np.random.RandomState(seed)
+        return [int(rng.choice([t for t in range(len(data.TOKENS)) if t != tokens[i]])) for i in ids]
+    raise ValueError(mode)
+
+
 @torch.no_grad()
-def predict_rgb(net, truth_rgb, feat, mask, size=256, dev="cuda"):
-    """Full-image colorization: returns RGB at the original resolution with the original L."""
+def predict_rgb(net, truth_rgb, feat, mask, size=256, dev="cuda", token=None):
+    """Full-image colorization: returns RGB at the original resolution with the original L.
+    token: cast-token index for a model trained with --tokens (None = "no token")."""
     h, w = truth_rgb.shape[:2]
     lab = color.rgb2lab(truth_rgb)
     s = size / min(h, w)
     nh, nw = max(16, round(h * s / 16) * 16), max(16, round(w * s / 16) * 16)
     L = torch.from_numpy(lab[..., 0].astype(np.float32))[None, None] / 50.0 - 1.0
     L_small = F.interpolate(L, size=(nh, nw), mode="bilinear", align_corners=False).to(dev)
-    ab = net(L_small, feat[None].to(dev), mask[None].to(dev))
+    tok = None if token is None else torch.tensor([token], device=dev)
+    ab = net(L_small, feat[None].to(dev), mask[None].to(dev), tok)
     ab = F.interpolate(ab, size=(h, w), mode="bilinear", align_corners=False)[0].cpu().numpy()
     out = np.concatenate([lab[..., :1], ab.transpose(1, 2, 0) * AB_SCALE], axis=2)
     with warnings.catch_warnings():  # out-of-gamut Lab values are clipped; the warning is noise
@@ -68,19 +85,25 @@ def main():
     ap.add_argument("ckpt")
     ap.add_argument("--split", default="test", choices=["train", "val", "test"])
     ap.add_argument("--captions", default="real", choices=["real", "none", "shuffled"])
+    ap.add_argument("--token", choices=["oracle", "wrong", "none"],
+                    help="cast token, for models trained with --tokens (#32)")
     ap.add_argument("--size", type=int, default=256)
-    ap.add_argument("--out", help="default outputs/<run>_<captions>")
+    ap.add_argument("--out", help="default outputs/<run>_<captions>[_<token>]")
     args = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     net, c = load_model(args.ckpt, dev)
-    out = Path(args.out or f"outputs/{c['run']}_{args.captions}")
+    if bool(net.n_tokens) != bool(args.token):
+        raise SystemExit("--token is required for a token model and not allowed otherwise")
+    suffix = f"_{args.token}" if args.token else ""
+    out = Path(args.out or f"outputs/{c['run']}_{args.captions}{suffix}")
     out.mkdir(parents=True, exist_ok=True)
     table = text.load()
     ids = split_ids(args.split)
-    for iid, key in zip(ids, caption_keys(ids, args.captions)):
+    toks = token_keys(ids, args.token) if args.token else [None] * len(ids)
+    for iid, key, tok in zip(ids, caption_keys(ids, args.captions), toks):
         feat, mask = table[key]
-        rgb = predict_rgb(net, load_truth(iid), feat, mask, args.size, dev)
+        rgb = predict_rgb(net, load_truth(iid), feat, mask, args.size, dev, tok)
         Image.fromarray((rgb * 255).round().astype(np.uint8)).save(out / f"{iid}.png")
     print(f"wrote {len(ids)} predictions to {out}")
 

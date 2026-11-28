@@ -71,26 +71,44 @@ class Down(nn.Module):
         return self.pool(h), h
 
 
+class FiLM(nn.Module):
+    """Per-channel scale and shift from the cast-token embedding (#32). Zero-initialised, so
+    a fresh FiLM layer is the identity and training starts from the token-free UNet."""
+
+    def __init__(self, emb_dim, c):
+        super().__init__()
+        self.lin = nn.Linear(emb_dim, 2 * c)
+        nn.init.zeros_(self.lin.weight)
+        nn.init.zeros_(self.lin.bias)
+
+    def forward(self, x, emb):
+        g, b = self.lin(emb)[:, :, None, None].chunk(2, dim=1)
+        return x * (1 + g) + b
+
+
 class Up(nn.Module):
-    def __init__(self, cin, cskip, cout, blocks, xattn):
+    def __init__(self, cin, cskip, cout, blocks, xattn, token_dim=0):
         super().__init__()
         self.up = nn.Upsample(scale_factor=2, mode="nearest")
         self.blocks = nn.ModuleList([ResBlock(cin + cskip, cout)] +
                                     [ResBlock(cout, cout) for _ in range(blocks - 1)])
         self.xattn = CrossAttention(cout) if xattn else None
+        self.film = FiLM(token_dim, cout) if token_dim else None
 
-    def forward(self, x, skip, text, text_mask):
+    def forward(self, x, skip, text, text_mask, tok=None):
         x = torch.cat([self.up(x), skip], 1)
         for b in self.blocks:
             x = b(x)
         if self.xattn is not None:
             x = self.xattn(x, text, text_mask)
+        if self.film is not None:
+            x = self.film(x, tok)
         return x
 
 
 class CondUNet(nn.Module):
     def __init__(self, widths=(32, 64, 128, 384), blocks=(1, 1, 2, 2), bottleneck=640,
-                 xattn_levels=(3, 2), use_text=True, padding="reflect"):
+                 xattn_levels=(3, 2), use_text=True, padding="reflect", n_tokens=0, token_dim=128):
         """blocks: residual blocks per level (fewer at high resolution, where activations
         are largest). xattn_levels: decoder levels (index into widths) that get
         cross-attention; the bottleneck always has it when use_text. use_text=False builds
@@ -100,10 +118,18 @@ class CondUNet(nn.Module):
         absolute positions from the image border, and both trained runs used that to park a
         huge activation at one fixed cell near a corner, which showed up as a saturated
         colour patch in every prediction, even on a blank input. Reflect padding hides the
-        border, which removes that fixed-position shortcut."""
+        border, which removes that fixed-position shortcut.
+
+        n_tokens: number of cast-token classes (#32; 3 = cool/neutral/warm), 0 = no token
+        pathway. Index n_tokens is the extra "no token" slot. The token embedding drives a
+        FiLM layer after the bottleneck and after every decoder level."""
         super().__init__()
         self.padding = padding
         self.use_text = use_text
+        self.n_tokens = n_tokens
+        tdim = token_dim if n_tokens else 0
+        self.token_emb = nn.Embedding(n_tokens + 1, token_dim) if n_tokens else None
+        self.mid_film = FiLM(token_dim, bottleneck) if n_tokens else None
         if isinstance(blocks, int):
             blocks = (blocks,) * len(widths)
         self.stem = nn.Conv2d(1, widths[0], 3, padding=1)
@@ -118,14 +144,20 @@ class CondUNet(nn.Module):
         self.ups = nn.ModuleList()
         c = bottleneck
         for lvl in reversed(range(len(widths))):
-            self.ups.append(Up(c, widths[lvl], widths[lvl], blocks[lvl], use_text and lvl in xattn_levels))
+            self.ups.append(Up(c, widths[lvl], widths[lvl], blocks[lvl], use_text and lvl in xattn_levels, tdim))
             c = widths[lvl]
         self.head = nn.Sequential(norm(c), nn.SiLU(), nn.Conv2d(c, 2, 1))
         for m in self.modules():  # every 3x3 conv (incl. strided downsampling) pads the same way
             if isinstance(m, nn.Conv2d) and m.kernel_size == (3, 3):
                 m.padding_mode = padding
 
-    def forward(self, L, text=None, text_mask=None):
+    def forward(self, L, text=None, text_mask=None, token=None):
+        """token: LongTensor (B,) of class indices, n_tokens = "no token"; None = no token."""
+        tok = None
+        if self.token_emb is not None:
+            if token is None:
+                token = torch.full((L.shape[0],), self.n_tokens, dtype=torch.long, device=L.device)
+            tok = self.token_emb(token)
         x = self.stem(L)
         skips = []
         for d in self.downs:
@@ -135,8 +167,10 @@ class CondUNet(nn.Module):
         if self.mid_xattn is not None:
             x = self.mid_xattn(x, text, text_mask)
         x = self.mid2(x)
+        if self.mid_film is not None:
+            x = self.mid_film(x, tok)
         for u in self.ups:
-            x = u(x, skips.pop(), text, text_mask)
+            x = u(x, skips.pop(), text, text_mask, tok)
         return torch.tanh(self.head(x))
 
     def xattn_modules(self):

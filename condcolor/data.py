@@ -17,11 +17,19 @@ from torch.utils.data import Dataset
 IMG_DIR = Path("data/matson/images")
 SPLIT = Path("splits/colour_split.csv")
 AB_SCALE = 110.0
+CAST = Path("splits/cast_tokens.csv")
+TOKENS = ["cool", "neutral", "warm"]  # index len(TOKENS) = "no token"
 
 
 def split_ids(split, path=SPLIT):
     with open(path, encoding="utf-8") as f:
         return [r["id"] for r in csv.DictReader(f) if r["split"] == split]
+
+
+def load_tokens(path=CAST):
+    """{id: token index} from derive_tokens.py (#31): cool 0 / neutral 1 / warm 2."""
+    with open(path, encoding="utf-8") as f:
+        return {r["id"]: TOKENS.index(r["token"]) for r in csv.DictReader(f)}
 
 
 def load_rgb(iid, size, crop="center", rng=None):
@@ -55,8 +63,9 @@ class ColourPairs(Dataset):
     """text: {id: (feat, mask)} from condcolor.text.load(). caption_mode:
     'real' (own caption), 'none' (empty caption), 'shuffled' (another image's caption)."""
 
-    def __init__(self, ids, text, size=256, train=True, caption_mode="real", seed=693):
+    def __init__(self, ids, text, size=256, train=True, caption_mode="real", seed=693, tokens=None):
         self.ids, self.text, self.size, self.train = list(ids), text, size, train
+        self.tokens = tokens  # {id: index} from load_tokens(), or None (index -1 = unused)
         self.caption_mode = caption_mode
         self.rng = np.random.RandomState(seed)
         self.cache = {}
@@ -81,4 +90,5 @@ class ColourPairs(Dataset):
         key = {"real": iid, "none": None,
                "shuffled": getattr(self, "caption_of", {}).get(iid)}[self.caption_mode]
         feat, mask = self.text[key]
-        return {"id": iid, "L": L, "ab": ab, "text": feat, "text_mask": mask}
+        token = torch.tensor(self.tokens[iid] if self.tokens else -1)
+        return {"id": iid, "L": L, "ab": ab, "text": feat, "text_mask": mask, "token": token}
