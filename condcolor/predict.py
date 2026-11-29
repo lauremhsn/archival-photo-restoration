@@ -7,6 +7,7 @@ through condcolor.protocol exactly like any other model's output.
 
 Caption modes (#18): real | none (empty caption) | shuffled (another image's caption).
 Token modes (#32, token models only): oracle | wrong | none  -> outputs/<run>_<captions>_<token>.
+Forced tokens (#35 grid): cool | neutral | warm give every image that same token.
 
 Usage
   python -m condcolor.predict checkpoints/condunet/best.pt --split test --captions real
@@ -47,6 +48,8 @@ def token_keys(ids, mode, seed=693):
         return [tokens[i] for i in ids]
     if mode == "none":
         return [len(data.TOKENS)] * len(ids)
+    if mode in data.TOKENS:  # forced: the same token for every image (#35)
+        return [data.TOKENS.index(mode)] * len(ids)
     if mode == "wrong":
         rng = np.random.RandomState(seed)
         return [int(rng.choice([t for t in range(len(data.TOKENS)) if t != tokens[i]])) for i in ids]
@@ -85,7 +88,7 @@ def main():
     ap.add_argument("ckpt")
     ap.add_argument("--split", default="test", choices=["train", "val", "test"])
     ap.add_argument("--captions", default="real", choices=["real", "none", "shuffled"])
-    ap.add_argument("--token", choices=["oracle", "wrong", "none"],
+    ap.add_argument("--token", choices=["oracle", "wrong", "none", *data.TOKENS],
                     help="cast token, for models trained with --tokens (#32)")
     ap.add_argument("--size", type=int, default=256)
     ap.add_argument("--out", help="default outputs/<run>_<captions>[_<token>]")
