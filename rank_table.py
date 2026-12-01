@@ -17,6 +17,7 @@ MODELS = [
     "grey_reference",
     "eccv16", "eccv16_pre", "siggraph17", "siggraph17_pre",
     "sd768_real", "sd768_shuffled", "sd768_none", "sd768_generic",
+    "ddcolor_paper", "ddcolor_modelscope"
 ]
 REF = "grey_reference"
 COL = {"beats grey": "#2a78d6", "loses to grey": "#e34948", "indistinguishable": "#a8a6a0", "reference": "#52514e"}
