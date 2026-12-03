@@ -1,0 +1,9 @@
+subset,n,A,B,question,mean_A,mean_B,diff_B_minus_A,ci_lo,ci_hi,A_better,p_wilcoxon,p_bonferroni
+all,57,learned_oracle,shift_oracle,learned token beats a global shift?,9.4837,10.8991,1.4154,0.7102,2.1243,39,0.0004007,0.001603
+all,57,shift_oracle,none,what the shift alone buys,10.8991,11.6295,0.7304,-0.0903,1.5566,33,0.1262,0.5046
+all,57,learned_oracle,none,what the learned token buys (#32),9.4837,11.6295,2.1457,1.2639,3.1128,42,2.412e-05,9.648e-05
+all,57,learned_wrong,shift_wrong,wrong word: learned vs shifted,16.7572,16.7784,0.0212,-0.7791,0.8057,30,0.8644,1.0
+non_autochrome,53,learned_oracle,shift_oracle,learned token beats a global shift?,9.8064,11.0924,1.286,0.533,2.0431,35,0.002034,0.008137
+non_autochrome,53,shift_oracle,none,what the shift alone buys,11.0924,12.0142,0.9218,0.0655,1.7589,32,0.05417,0.2167
+non_autochrome,53,learned_oracle,none,what the learned token buys (#32),9.8064,12.0142,2.2078,1.2453,3.2291,39,4.928e-05,0.0001971
+non_autochrome,53,learned_wrong,shift_wrong,wrong word: learned vs shifted,17.0779,16.8728,-0.2051,-1.0176,0.6233,26,0.6806,1.0
