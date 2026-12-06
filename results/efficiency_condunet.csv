@@ -1,0 +1,5 @@
+model,gpu,test_dE_ab,params_unet_M,params_clip_text_M,infer_s_per_image_end_to_end,infer_ms_gpu_forward_256x384,infer_peak_vram_gb,train_epochs,train_minutes,train_peak_vram_gb,infer_power_w_gpu_busy,infer_power_w_end_to_end,infer_energy_j_per_image
+condunet (zero pad),NVIDIA GeForce GTX 1060,11.48,31.68,63.2,0.487,43.9,0.62,60,110.3,,70.3,25.9,12.6
+condunet_r2,NVIDIA GeForce GTX 1060,11.51,31.68,63.2,0.481,46.6,0.62,60,93.5,,64.9,29.5,14.2
+condunet_reflect,NVIDIA GeForce GTX 1060,11.97,31.68,63.2,0.485,55.3,0.63,22,80.6,,60.5,30.8,14.9
+condunet_cast (+ token),NVIDIA GeForce GTX 1060,9.48,32.0,63.2,0.521,58.5,0.64,15,34.3,4.88,68.2,31.1,16.2
