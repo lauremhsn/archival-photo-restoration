@@ -8,6 +8,8 @@ through condcolor.protocol exactly like any other model's output.
 Caption modes (#18): real | none (empty caption) | shuffled (another image's caption).
 Token modes (#32, token models only): oracle | wrong | none  -> outputs/<run>_<captions>_<token>.
 Forced tokens (#35 grid): cool | neutral | warm give every image that same token.
+Tier B (#40): --split tier_b colours the greyscale scans in splits/tier_b.csv (no ground truth;
+real captions come from data/cache/clip_text_tier_b.pt, built with condcolor.text).
 
 Usage
   python -m condcolor.predict checkpoints/condunet/best.pt --split test --captions real
@@ -15,6 +17,7 @@ Usage
 """
 
 import argparse
+import csv
 import warnings
 from pathlib import Path
 
@@ -28,6 +31,10 @@ from condcolor import data, text
 from condcolor.data import AB_SCALE
 from condcolor.model import CondUNet
 from condcolor.protocol import load_truth, split_ids
+
+TIER_B_LIST = Path("splits/tier_b.csv")
+TIER_B_DIR = Path("data/matson/tier_b")
+TIER_B_TEXT = Path("data/cache/clip_text_tier_b.pt")
 
 
 def caption_keys(ids, mode):
@@ -86,7 +93,7 @@ def load_model(ckpt, dev):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ckpt")
-    ap.add_argument("--split", default="test", choices=["train", "val", "test"])
+    ap.add_argument("--split", default="test", choices=["train", "val", "test", "tier_b"])
     ap.add_argument("--captions", default="real", choices=["real", "none", "shuffled"])
     ap.add_argument("--token", choices=["oracle", "wrong", "none", *data.TOKENS],
                     help="cast token, for models trained with --tokens (#32)")
@@ -98,15 +105,25 @@ def main():
     net, c = load_model(args.ckpt, dev)
     if bool(net.n_tokens) != bool(args.token):
         raise SystemExit("--token is required for a token model and not allowed otherwise")
+    if args.split == "tier_b" and args.token in ("oracle", "wrong"):
+        raise SystemExit("Tier B has no true cast label: use --token cool|neutral|warm|none")
     suffix = f"_{args.token}" if args.token else ""
-    out = Path(args.out or f"outputs/{c['run']}_{args.captions}{suffix}")
+    tier = "_tier_b" if args.split == "tier_b" else ""
+    out = Path(args.out or f"outputs/{c['run']}{tier}_{args.captions}{suffix}")
     out.mkdir(parents=True, exist_ok=True)
-    table = text.load()
-    ids = split_ids(args.split)
+    if args.split == "tier_b":
+        table = text.load(TIER_B_TEXT)
+        with open(TIER_B_LIST, encoding="utf-8") as f:
+            ids = [r["id"] for r in csv.DictReader(f) if (TIER_B_DIR / f"{r['id']}.jpg").exists()]
+        load_img = lambda i: np.asarray(Image.open(TIER_B_DIR / f"{i}.jpg").convert("RGB"), dtype=np.float32) / 255.0
+    else:
+        table = text.load()
+        ids = split_ids(args.split)
+        load_img = load_truth
     toks = token_keys(ids, args.token) if args.token else [None] * len(ids)
     for iid, key, tok in zip(ids, caption_keys(ids, args.captions), toks):
         feat, mask = table[key]
-        rgb = predict_rgb(net, load_truth(iid), feat, mask, args.size, dev, tok)
+        rgb = predict_rgb(net, load_img(iid), feat, mask, args.size, dev, tok)
         Image.fromarray((rgb * 255).round().astype(np.uint8)).save(out / f"{iid}.png")
     print(f"wrote {len(ids)} predictions to {out}")
 

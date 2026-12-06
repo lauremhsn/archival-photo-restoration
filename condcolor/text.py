@@ -7,6 +7,7 @@ Also stores the empty caption "" as the "no text" condition for the ablation (#1
 
 Usage
   python -m condcolor.text                       # writes data/cache/clip_text.pt
+  python -m condcolor.text --split splits/tier_b.csv --out data/cache/clip_text_tier_b.pt   # #40
 """
 
 import argparse
@@ -43,18 +44,19 @@ def encode(texts, device="cpu", batch=64):
     return torch.cat(feats), torch.cat(masks)
 
 
-def build(field="title", device="cpu"):
-    with open(SPLIT, encoding="utf-8") as f:
+def build(field="title", device="cpu", split=SPLIT, out=CACHE):
+    with open(split, encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     ids = [r["id"] for r in rows]
     texts = [caption(r, field) for r in rows]
     feats, masks = encode(texts + [""], device)
-    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"ids": ids, "texts": texts, "field": field, "model": CLIP_NAME,
                 "feats": feats[:-1], "masks": masks[:-1],
-                "empty_feat": feats[-1], "empty_mask": masks[-1]}, CACHE)
+                "empty_feat": feats[-1], "empty_mask": masks[-1]}, out)
     trunc = sum(int(m.sum()) == MAX_TOKENS for m in masks[:-1])
-    print(f"cached {len(ids)} captions ({field}) -> {CACHE}; {trunc} hit the 77-token limit")
+    print(f"cached {len(ids)} captions ({field}) -> {out}; {trunc} hit the 77-token limit")
 
 
 def load(path=CACHE):
@@ -69,5 +71,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--field", default="title", choices=["title", "title+notes"])
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--split", default=str(SPLIT), help="any csv with id + title columns")
+    ap.add_argument("--out", default=str(CACHE))
     args = ap.parse_args()
-    build(args.field, args.device)
+    build(args.field, args.device, args.split, args.out)
