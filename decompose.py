@@ -1,11 +1,8 @@
 """
-splits delta E into its chroma bit and its hue bit so we can tell timid apart from just wrong.
+splits dE_ab into its chroma and hue parts, so timid and wrong stop looking the same.
 
-the aggregate dE_ab smushes two totally different failures together: painting grey where there
-should be colour, and painting confident colour at the wrong hue. CIE94 already splits these into
-dC* and dH*, we js never reported them separately.
+CIE94 already does this as dC* and dH*, we just never reported them apart.
 
-usage:
   python decompose.py --gt data/matson/images --pred outputs/sd768_real --split splits/colour_split.csv --name sd768_real
   python decompose.py --selftest
 """
@@ -32,7 +29,7 @@ def to_lab(rgb):
 
 
 def decompose(lab_gt, lab_pred, floor=CHROMA_FLOOR):
-    """per-pixel chroma and hue error. gives back a dict of arrays plus the masks."""
+    """per-pixel chroma and hue error, plus the masks."""
     a1, b1 = lab_gt[:, :, 1], lab_gt[:, :, 2]
     a2, b2 = lab_pred[:, :, 1], lab_pred[:, :, 2]
 
@@ -43,19 +40,15 @@ def decompose(lab_gt, lab_pred, floor=CHROMA_FLOOR):
     dC = c2 - c1
     dE_ab = np.sqrt((a2 - a1) ** 2 + (b2 - b1) ** 2)
 
-    # dH is whatever dE has left over once you pull out lightness and chroma.
-    # clipping bc floating point can shove it a hair below zero
-    dH_sq = np.maximum(dE_ab ** 2 - dC ** 2, 0.0)
-    dH = np.sqrt(dH_sq)
+    # whats left of dE after lightness and chroma. clipped, floats drift under zero
+    dH = np.sqrt(np.maximum(dE_ab ** 2 - dC ** 2, 0.0))
 
     h1 = np.arctan2(b1, a1)
     h2 = np.arctan2(b2, a2)
     dh = np.degrees(np.abs(np.arctan2(np.sin(h2 - h1), np.cos(h2 - h1))))
 
-    # hue means nothing near the grey axis so only trust it where both sides actually have colour
-    hue_mask = (c1 >= floor) & (c2 >= floor)
-    # chroma ratio only makes sense where the reference had colour in the first place
-    chroma_mask = c1 >= floor
+    hue_mask = (c1 >= floor) & (c2 >= floor)   # hue is noise near grey
+    chroma_mask = c1 >= floor                  # ratio needs colour in the ref
 
     return {
         "c_true": c1,
@@ -83,8 +76,7 @@ def summarise(d):
         out["dC_signed"] = float(np.mean(d["dC"][cm]))
         out["dC_abs"] = float(np.mean(np.abs(d["dC"][cm])))
     if hm.any():
-        w = d["c_true"][hm]
-        # weight by true chroma, a hue mistake on a vivid pixel matters way more than on a pale one
+        w = d["c_true"][hm]   # vivid pixels count more
         out["hue_err_deg"] = float(np.sum(d["dh_deg"][hm] * w) / np.sum(w))
         out["hue_err_deg_unweighted"] = float(np.mean(d["dh_deg"][hm]))
         out["dH"] = float(np.mean(d["dH"][hm]))
@@ -104,25 +96,23 @@ def find_img(d, img_id):
 
 
 def diagnose(gt_dir, pred_dir, ids):
-    """says what is actually sitting on disk instead of js silently skipping everything."""
     print(f"\ngt dir: {gt_dir}  exists={os.path.isdir(gt_dir)}")
     print(f"pred dir: {pred_dir}  exists={os.path.isdir(pred_dir)}")
     if os.path.isdir(pred_dir):
         names = sorted(os.listdir(pred_dir))
-        print(f"  {len(names)} things in the pred dir")
+        print(f"  {len(names)} entries")
         if names:
             print(f"  first few: {names[:6]}")
-            exts = sorted({os.path.splitext(n)[1].lower() for n in names})
-            print(f"  extensions in there: {exts}")
+            print(f"  extensions: {sorted({os.path.splitext(n)[1].lower() for n in names})}")
         else:
-            print("  its EMPTY, so whatever made it never actually saved the images")
+            print("  empty, nothing ever saved images here")
     if os.path.isdir(gt_dir):
-        print(f"  {len(os.listdir(gt_dir))} things in the gt dir")
+        print(f"  {len(os.listdir(gt_dir))} entries in gt dir")
     hit_gt = sum(1 for i in ids if find_img(gt_dir, i))
     hit_pr = sum(1 for i in ids if find_img(pred_dir, i))
-    print(f"  out of {len(ids)} split ids: {hit_gt} have a gt image, {hit_pr} have a prediction")
+    print(f"  of {len(ids)} ids: {hit_gt} gt, {hit_pr} predictions")
     if hit_pr == 0 and os.path.isdir(pred_dir) and os.listdir(pred_dir):
-        print("  predictions are there but none are named <id>.<ext>, so the naming is different")
+        print("  files are there but not named <id>.<ext>")
 
 
 def load_pair(gt_path, pred_path):
@@ -135,8 +125,7 @@ def load_pair(gt_path, pred_path):
         lab_pred = color.rgb2lab(pred[:, :, :3] if pred.ndim == 3 else np.dstack([pred] * 3))
     else:
         lab_pred = to_lab(pred)
-    # keep the real L, were only judging colour here
-    lab_pred[:, :, 0] = lab_gt[:, :, 0]
+    lab_pred[:, :, 0] = lab_gt[:, :, 0]   # keep the real L
     return lab_gt, lab_pred
 
 
@@ -150,42 +139,33 @@ def read_split(path, which="test"):
 
 
 def selftest():
-    """checks the decomposition identity and the 60 degree crossover on made up colours."""
     rng = np.random.default_rng(0)
-    print("checking dE_ab^2 == dC^2 + dH^2 on random ab pairs")
+    print("dE_ab^2 == dC^2 + dH^2 on random ab pairs")
     a1, b1 = rng.uniform(-60, 60, (64, 64)), rng.uniform(-60, 60, (64, 64))
     a2, b2 = rng.uniform(-60, 60, (64, 64)), rng.uniform(-60, 60, (64, 64))
     L = np.full((64, 64), 50.0)
-    g = np.dstack([L, a1, b1])
-    p = np.dstack([L, a2, b2])
-    d = decompose(g, p, floor=0.0)
-    lhs = d["dE_ab"] ** 2
-    rhs = d["dC"] ** 2 + d["dH"] ** 2
-    err = np.max(np.abs(lhs - rhs))
-    print(f"  max abs mismatch: {err:.3e}")
-    assert err < 1e-8, "decomposition identity broke"
+    d = decompose(np.dstack([L, a1, b1]), np.dstack([L, a2, b2]), floor=0.0)
+    err = np.max(np.abs(d["dE_ab"] ** 2 - (d["dC"] ** 2 + d["dH"] ** 2)))
+    print(f"  max mismatch: {err:.3e}")
+    assert err < 1e-8, "identity broke"
 
-    print("checking the crossover: grey costs C, right chroma at hue offset theta costs 2C sin(theta/2)")
+    print("crossover: grey costs C, right chroma at offset theta costs 2C sin(theta/2)")
     C = 30.0
     for theta in (30.0, 59.0, 60.0, 61.0, 120.0):
-        grey_cost = C
-        hue_cost = 2 * C * np.sin(np.radians(theta) / 2)
-        # build it for real and measure it instead of js trusting the formula
+        # build and measure, dont trust the formula
         gt = np.dstack([[[50.0]], [[C]], [[0.0]]])
         pred_grey = np.dstack([[[50.0]], [[0.0]], [[0.0]]])
         ang = np.radians(theta)
         pred_hue = np.dstack([[[50.0]], [[C * np.cos(ang)]], [[C * np.sin(ang)]]])
         mg = decompose(gt, pred_grey, floor=0.0)["dE_ab"][0, 0]
         mh = decompose(gt, pred_hue, floor=0.0)["dE_ab"][0, 0]
-        assert abs(mg - grey_cost) < 1e-9 and abs(mh - hue_cost) < 1e-9
-        winner = "grey" if mg < mh else "coloured"
-        print(f"  theta={theta:5.1f}  grey={mg:6.3f}  coloured={mh:6.3f}  metric prefers {winner}")
+        assert abs(mg - C) < 1e-9 and abs(mh - 2 * C * np.sin(ang / 2)) < 1e-9
+        print(f"  theta={theta:5.1f}  grey={mg:6.3f}  coloured={mh:6.3f}  prefers {'grey' if mg < mh else 'coloured'}")
 
-    print("checking that hue error near grey is unstable (this is why we mask)")
-    tiny = np.dstack([[[50.0]], [[0.3]], [[0.0]]])
-    tiny2 = np.dstack([[[50.0]], [[-0.3]], [[0.0]]])
-    d = decompose(tiny, tiny2, floor=0.0)
-    print(f"  two near-grey pixels 0.6 apart in ab: hue error {d['dh_deg'][0, 0]:.1f} deg, dE_ab {d['dE_ab'][0, 0]:.2f}")
+    print("hue near grey is unstable, hence the mask")
+    d = decompose(np.dstack([[[50.0]], [[0.3]], [[0.0]]]),
+                  np.dstack([[[50.0]], [[-0.3]], [[0.0]]]), floor=0.0)
+    print(f"  0.6 apart in ab: hue error {d['dh_deg'][0, 0]:.1f} deg, dE_ab {d['dE_ab'][0, 0]:.2f}")
     print("selftest passed")
 
 
@@ -198,7 +178,7 @@ def main():
     ap.add_argument("--which", default="test")
     ap.add_argument("--floor", type=float, default=CHROMA_FLOOR)
     ap.add_argument("--out", default="results")
-    ap.add_argument("--joint", action="store_true", help="also dump the 2d (chroma ratio, hue error) histogram")
+    ap.add_argument("--joint", action="store_true", help="dump the 2d (chroma ratio, hue error) histogram")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -208,7 +188,7 @@ def main():
 
     for req in ("gt", "pred", "split"):
         if not getattr(args, req):
-            sys.exit(f"need --{req} (or js run it with --selftest)")
+            sys.exit(f"need --{req}")
 
     ids = read_split(args.split, args.which)
     print(f"{len(ids)} ids in the {args.which} split")
@@ -233,8 +213,7 @@ def main():
             cm = d["chroma_mask"] & d["hue_mask"]
             if cm.any():
                 ratio = np.clip(d["c_pred"][cm] / d["c_true"][cm], 0, 2)
-                hue = d["dh_deg"][cm]
-                h, _, _ = np.histogram2d(ratio, hue, bins=[40, 36], range=[[0, 2], [0, 180]])
+                h, _, _ = np.histogram2d(ratio, d["dh_deg"][cm], bins=[40, 36], range=[[0, 2], [0, 180]])
                 joint += h.astype(np.int64)
         if i % 50 == 0:
             print(f"  {i}/{len(ids)}")
@@ -243,7 +222,7 @@ def main():
         print(f"skipped {len(missing)} with no gt or no prediction: {missing[:7]}{' ...' if len(missing) > 7 else ''}")
     if not rows:
         diagnose(args.gt, args.pred, ids)
-        sys.exit("\nnothing got scored. the diagnosis up there says why")
+        sys.exit("\nnothing scored")
 
     keys = [k for k in rows[0] if k != "id"]
     per_image = os.path.join(args.out, f"{args.name}_decomposed.csv")
@@ -252,7 +231,7 @@ def main():
         w.writeheader()
         w.writerows(rows)
 
-    print(f"\nscored {len(rows)} images, per-image numbers are in {per_image}\n")
+    print(f"\nscored {len(rows)}, per-image in {per_image}\n")
     print(f"{args.name}:")
     for k in keys:
         vals = [r[k] for r in rows if k in r]
@@ -262,7 +241,7 @@ def main():
     if args.joint:
         jp = os.path.join(args.out, f"{args.name}_joint.npy")
         np.save(jp, joint)
-        print(f"\njoint histogram saved to {jp}, axes are chroma ratio 0-2 (40 bins) and hue error 0-180 (36 bins)")
+        print(f"\njoint histogram -> {jp}, chroma ratio 0-2 (40 bins) x hue error 0-180 (36 bins)")
 
 
 if __name__ == "__main__":

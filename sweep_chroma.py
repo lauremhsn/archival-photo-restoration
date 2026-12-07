@@ -1,12 +1,9 @@
 """
-pulls chroma ratio out of the degradation sweep so we stop js asserting that noise and blur push
-the model toward grey and actually show it.
+pulls chroma ratio out of the degradation sweep, so the push-toward-grey claim gets shown not asserted.
 
-feed it the per-run csvs that decompose.py writes. it wants run names that have the damage type and
-the severity in them, default pattern is <damage>_s<severity>.
+eats the per-run csvs decompose.py writes. run names need the damage type and severity in them.
 
-usage:
-  python sweep_chroma.py --results results --pattern "(?P<damage>[a-z]+)_s(?P<sev>[0-9]+)_decomposed.csv"
+  python sweep_chroma.py --results results
 """
 
 import argparse
@@ -46,13 +43,13 @@ def main():
                 except (KeyError, ValueError):
                     continue
 
-    print(f"matched {len(matched)} run files")
+    print(f"matched {len(matched)} runs")
     for damage, sev, name in matched:
-        print(f"  {damage} severity {sev} <- {name}")
+        print(f"  {damage} s{sev} <- {name}")
     if skipped:
         print(f"ignored {len(skipped)}: {skipped}")
     if not buckets:
-        raise SystemExit("nothing matched, fix --pattern so it matches how you named the sweep runs")
+        raise SystemExit("nothing matched, fix --pattern")
 
     rows = []
     for (damage, sev), vals in sorted(buckets.items()):
@@ -76,19 +73,17 @@ def main():
     for r in rows:
         print(f"{r['damage']:<12} {r['severity']:>4} {r['n']:>4} {r['chroma_ratio']:>10.3f} {r['dE_ab']:>8.2f} {r['hue_err_deg']:>8.1f}")
 
-    print("\nper damage type, does chroma drop as severity goes up, and does dE_ab drop with it:")
+    print("\nchroma and dE vs severity, per damage type:")
     for damage in sorted({r["damage"] for r in rows}):
         sub = sorted([r for r in rows if r["damage"] == damage], key=lambda r: r["severity"])
         if len(sub) < 3:
-            print(f"  {damage}: only {len(sub)} severities, skipping the correlation")
+            print(f"  {damage}: only {len(sub)} severities, skipped")
             continue
         sev = np.array([r["severity"] for r in sub], dtype=float)
-        cr = np.array([r["chroma_ratio"] for r in sub])
-        de = np.array([r["dE_ab"] for r in sub])
-        r_cr = np.corrcoef(sev, cr)[0, 1]
-        r_de = np.corrcoef(sev, de)[0, 1]
-        verdict = "fits the grey story" if (r_cr < 0 and r_de < 0) else "does NOT fit the grey story"
-        print(f"  {damage}: chroma-vs-severity r={r_cr:+.2f}, dE-vs-severity r={r_de:+.2f} -> {verdict}")
+        r_cr = np.corrcoef(sev, np.array([r["chroma_ratio"] for r in sub]))[0, 1]
+        r_de = np.corrcoef(sev, np.array([r["dE_ab"] for r in sub]))[0, 1]
+        verdict = "fits the grey story" if (r_cr < 0 and r_de < 0) else "does NOT fit"
+        print(f"  {damage}: chroma r={r_cr:+.2f}, dE r={r_de:+.2f} -> {verdict}")
 
 
 if __name__ == "__main__":
