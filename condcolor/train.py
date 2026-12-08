@@ -23,6 +23,12 @@ FiLM; with probability --token-dropout it is replaced by the "no token" slot, so
 covers oracle / wrong / none at inference. --init-from warm-starts from an earlier checkpoint
 (the new token layers start as the identity, so epoch 1 behaves exactly like that model).
   python -m condcolor.train --run condunet_cast --tokens --init-from checkpoints/condunet_reflect/best.pt --epochs 15
+
+Learning curve (#26): --train-size N trains on a fixed nested subset of N train images (the first N
+of a seeded permutation, so 100 is inside 200 is inside 400). --steps S fixes the number of
+optimiser steps instead of epochs, and validation runs every ~--val-every-steps steps, so every
+size gets the same training budget and the same number of checkpoints to pick from.
+  python -m condcolor.train --run lc_100 --train-size 100 --steps 1710
 """
 
 import argparse
@@ -90,6 +96,10 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--seed", type=int, default=693)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--train-size", type=int, help="nested subset of the train split (#26)")
+    ap.add_argument("--steps", type=int, help="fixed optimiser-step budget instead of --epochs (#26)")
+    ap.add_argument("--val-every-steps", type=int, default=114,
+                    help="with --steps: validate about this often (114 = 2 epochs of the full split)")
     args = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -107,6 +117,9 @@ def main():
 
     table = text.load()
     train_ids, val_ids = split_ids("train"), split_ids("val")
+    if args.train_size:  # fixed permutation, so smaller subsets are nested in larger ones
+        perm = np.random.RandomState(693).permutation(sorted(train_ids))
+        train_ids = sorted(perm[:args.train_size].tolist())
     tokens = data.load_tokens() if args.tokens else None
     ds = data.ColourPairs(train_ids, table, train=True, caption_mode="real", seed=args.seed, tokens=tokens)
     dl = DataLoader(ds, batch_size=args.batch, shuffle=True, drop_last=True, collate_fn=collate,
@@ -127,14 +140,19 @@ def main():
         print(f"warm start from {args.init_from} (epoch {src['epoch']}); new layers: {len(missing)} tensors")
         del src
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    if args.steps:  # same step budget and validation cadence whatever the subset size
+        args.epochs = math.ceil(args.steps / len(dl))
+        args.val_every = max(1, round(args.val_every_steps / len(dl)))
     total = args.epochs * len(dl)
     start_epoch, best, rows = 1, float("inf"), []
     if args.resume and (ckpt_dir / "last.pt").exists():
-        c = torch.load(ckpt_dir / "last.pt", map_location=dev)
+        # load on the CPU: the RNG state must stay a CPU ByteTensor, and the weights/optimiser
+        # state are copied to the GPU by load_state_dict anyway
+        c = torch.load(ckpt_dir / "last.pt", map_location="cpu")
         net.load_state_dict(c["model"])
         opt.load_state_dict(c["opt"])
         start_epoch, best, rows = c["epoch"] + 1, c["best"], c["log"]
-        torch.set_rng_state(c["rng"])
+        torch.set_rng_state(c["rng"].cpu())
         print(f"resumed {args.run} at epoch {start_epoch}")
     print(f"{args.run}: {count(net) / 1e6:.1f}M params, text={'off' if args.no_text else 'on'}, "
           f"tokens={'on, dropout ' + str(args.token_dropout) if args.tokens else 'off'}, "
