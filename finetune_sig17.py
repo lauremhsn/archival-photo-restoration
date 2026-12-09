@@ -69,9 +69,12 @@ def main():
     p.add_argument("--patience", type=int, default=8)
     p.add_argument("--drop", type=float, default=0.5, help="share of samples trained with no token")
     p.add_argument("--overfit", type=int, default=0, help="train on this many images only, no val, no preds")
+    p.add_argument("--ntrain", type=int, default=0, help="random subset of train, for the data-size check")
     p.add_argument("--seed", type=int, default=693)
     args = p.parse_args()
     name = "sig17ft_token" if args.token else "sig17ft"
+    if args.ntrain:
+        name += f"_n{args.ntrain}"
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -82,6 +85,8 @@ def main():
                for t in data.TOKENS]
 
     train_ids = split_ids("train")[: args.overfit or None]
+    if args.ntrain:
+        train_ids = [str(i) for i in rng.permutation(train_ids)[: args.ntrain]]
     val_ids = [] if args.overfit else split_ids("val")
     print(f"loading {len(train_ids)} train + {len(val_ids)} val")
     tr = [(*prep(i), i) for i in train_ids]
