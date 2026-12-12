@@ -1,0 +1,5 @@
+A,B,question,n,mean_A,mean_B,diff_B_minus_A,ci_lo,ci_hi,A_better,p_wilcoxon,p_bonferroni
+oracle,word,does the right shade beat the right word (#32)?,57,8.335,9.484,1.149,0.747,1.572,43,4.301e-06,1.72e-05
+oracle,shift_to_shade,is it more than a tint shift?,57,8.335,9.08,0.746,0.338,1.178,39,0.0003889,0.001555
+oracle,none,what the shade buys,57,8.335,11.608,3.274,2.299,4.361,50,2.039e-09,8.156e-09
+wrong_shade,none,"right word, wrong shade: still better than no hint?",57,12.829,11.608,-1.22,-2.082,-0.352,17,0.008247,0.03299
