@@ -96,3 +96,8 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `finetune_mcl.py` | Trains K candidate hints using multiple-choice learning. Only the closest output contributes to the loss. |
 | `cache_candidates.py` | Caches candidate renders and their scores so we don't have to regenerate them for each experiment. |
 | `diversity.py` | Measures differences between candidate renders and tests picking from random subsets. |
+| `lumcast.py` | Tests global, linear and binned brightness-dependent casts at the same bit budgets. |
+| `brightness_bestof.py` | Best-of-K results for the brightness-dependent representations. |
+| `finetune_lum.py` | Trains a model with separate colour hints for the dark and light ends of an image. |
+| `lum_stats.py` | Compares the brightness-conditioned and global cast models. |
+| `rep_stats.py` | Statistical comparisons for the different colour representations. |
