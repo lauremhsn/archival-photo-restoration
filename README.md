@@ -123,3 +123,4 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `pair_stats.py --by-source / --subset` | Compare errors by source or run paired tests on photographic or hand-coloured originals separately. |
 | `explain.py` | Generates saliency maps for the automatic model and hint gain maps for the cast model. |
 | `robustness.py --model ours` | Runs the degradation sweep on our four pipelines using the test split. |
+| `efficiency_ours.py` | Measures parameters, runtime, VRAM and GPU power for each part of the pipeline. |
