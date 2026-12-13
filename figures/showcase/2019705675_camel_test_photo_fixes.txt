@@ -1,0 +1,3 @@
+cast none, hops 1, gamma 1.0
+0.75,0.9:warmsand
+0.25,0.95:warmsand

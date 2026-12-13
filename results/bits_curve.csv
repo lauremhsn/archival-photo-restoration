@@ -1,0 +1,32 @@
+method,kind,bits,dE_ab
+automatic (fine-tuned SIGGRAPH17),automatic,0.0,11.59
+automatic + learned residual,automatic,0.0,11.26
+"cast codeword, nearest",global pick (oracle index),1.0,9.42
+"cast codeword, nearest",global pick (oracle index),2.0,8.43
+"cast codeword, nearest",global pick (oracle index),3.0,8.03
+"cast codeword, nearest",global pick (oracle index),4.0,7.54
+"cast codeword, nearest",global pick (oracle index),5.0,7.36
+"cast codeword, nearest",global pick (oracle index),6.0,7.24
+"cast, best of 8 / 64",global pick (oracle index),3.0,7.68
+"cast, best of 8 / 64",global pick (oracle index),6.0,6.76
+"partner UNet, 6 shades",global pick (oracle index),2.6,8.33
+best of 64 + learned residual,global pick (oracle index),6.0,6.31
+"Bayesian questions, perceptual noise",simulated questions,4.0,7.81
+"Bayesian questions, perceptual noise",simulated questions,6.0,7.26
+"Bayesian questions, perceptual noise",simulated questions,8.0,7.08
+region fixes (guided + propagation),"local, user points (oracle-directed)",6.0,6.31
+region fixes (guided + propagation),"local, user points (oracle-directed)",18.0,6.02
+region fixes (guided + propagation),"local, user points (oracle-directed)",30.0,5.84
+region fixes (guided + propagation),"local, user points (oracle-directed)",66.0,5.47
+region fixes (guided + propagation),"local, user points (oracle-directed)",126.0,5.15
+learned clicks,"local, user points (oracle-directed)",6.0,6.71
+learned clicks,"local, user points (oracle-directed)",28.0,6.62
+learned clicks,"local, user points (oracle-directed)",50.0,6.56
+learned clicks,"local, user points (oracle-directed)",116.0,6.42
+learned clicks,"local, user points (oracle-directed)",226.0,6.22
+oracle 64-region pick,"local, user points (oracle-directed)",107.4,6.26
+"region fixes, system picks the region","local, system points (colour only)",6.0,6.31
+"region fixes, system picks the region","local, system points (colour only)",12.0,6.22
+"region fixes, system picks the region","local, system points (colour only)",18.0,6.17
+"region fixes, system picks the region","local, system points (colour only)",36.0,5.98
+"region fixes, system picks the region","local, system points (colour only)",66.0,5.78

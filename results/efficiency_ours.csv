@@ -1,0 +1,7 @@
+piece,test_dE_ab,params_M,trainable_M,s_per_image_end_to_end,ms_gpu_forward_256,peak_vram_gb,power_w,energy_j_per_image,gpu
+automatic (sig17ft),11.59,34.19,26.55,0.252,18.8,0.49,19.3,4.9,NVIDIA GeForce RTX 4070 Laptop GPU
+"cast model, one render",7.24,34.19,26.55,0.289,19.3,0.49,17.0,4.9,NVIDIA GeForce RTX 4070 Laptop GPU
+"cast model, all 64 renders",6.76,34.19,26.55,19.618,1367.6,2.02,12.0,235.7,NVIDIA GeForce RTX 4070 Laptop GPU
+cast + residual,6.42,35.4,27.76,0.449,2.3,0.49,13.3,6.0,NVIDIA GeForce RTX 4070 Laptop GPU
+"SAM regions (vit_b, 1024px)",5.61,93.74,0,3.186,,2.98,75.9,241.7,NVIDIA GeForce RTX 4070 Laptop GPU
+"one region fix (guided filter, cpu, 1024px)",,0,0,0.185,,0,,,NVIDIA GeForce RTX 4070 Laptop GPU

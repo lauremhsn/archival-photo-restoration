@@ -42,9 +42,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--models", nargs="+", default=["ddcolor_paper", "ddcolor_modelscope"])
     p.add_argument("--size", type=int, default=512)
+    p.add_argument("--split", default="test", choices=["train", "val", "test"])
     args = p.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    ids = split_ids("test")
+    ids = split_ids(args.split)
 
     for name in args.models:
         model = DDColorHF.from_pretrained(f"piddnad/{name}").to(dev).eval()

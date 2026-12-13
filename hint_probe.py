@@ -49,9 +49,14 @@ def run(net, tens_l_orig, tens_l_rs, hint_ab, mask, dev):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--save", nargs="*", default=[], help="conditions to also write as pngs to outputs/hint_<cond>/")
+    p.add_argument("--ckpt", help="fine-tuned weights, e.g. checkpoints/sig17ft/best.pt")
+    p.add_argument("--tag", default="", help="suffix on results and figure so #41 isnt overwritten")
     args = p.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     net = b.colorizers.siggraph17(pretrained=True).eval().to(dev)
+    if args.ckpt:
+        net.load_state_dict(torch.load(args.ckpt, map_location=dev))
+        net.eval()
     ids = split_ids("test")
     tok = dict(zip(ids, token_keys(ids, "oracle")))
     wrong = dict(zip(ids, token_keys(ids, "wrong")))
@@ -95,7 +100,7 @@ def main():
             pred = run(net, tens_l_orig, tens_l_rs, hint, mask, dev)
             rows.setdefault(name, []).append({"id": iid, **score_image(truth, pred)})
             if name in args.save:
-                d = Path(f"outputs/hint_{name}")
+                d = Path(f"outputs/hint{args.tag}_{name}")
                 d.mkdir(parents=True, exist_ok=True)
                 Image.fromarray((pred * 255).round().astype(np.uint8)).save(d / f"{iid}.png")
         if n % 10 == 0:
@@ -103,7 +108,7 @@ def main():
 
     Path("results").mkdir(exist_ok=True)
     for name, rr in rows.items():
-        with open(f"results/hint_{name}_test.csv", "w", newline="", encoding="utf-8") as f:
+        with open(f"results/hint{args.tag}_{name}_test.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(rr[0]))
             w.writeheader()
             w.writerows(rr)
@@ -111,7 +116,7 @@ def main():
     E = {k: np.array([r["delta_e_ab"] for r in v]) for k, v in rows.items()}
     grey = {r["id"]: float(r["delta_e_ab"]) for r in csv.DictReader(open("results/grey_reference_test.csv"))}
     E["grey"] = np.array([grey[i] for i in ids])
-    print(f"\nsiggraph17 hints, n={len(ids)}, dE_ab (baseline siggraph17 was 16.35 via jpg, none_wrapper should be close)")
+    print(f"\nsiggraph17 hints, {args.ckpt or 'pretrained'}, n={len(ids)}, dE_ab")
     for k in E:
         extra = f" colourful {100 * summarise(rows[k])['sat']:.0f}%" if k in rows else ""
         print(f"{k}: {E[k].mean():.2f}{extra}")
@@ -163,8 +168,8 @@ def main():
     ax.legend(fontsize=7, frameon=False)
     fig.tight_layout()
     Path("figures").mkdir(exist_ok=True)
-    fig.savefig("figures/hint_probe.png", dpi=200)
-    print("wrote results/hint_*_test.csv + figures/hint_probe.png")
+    fig.savefig(f"figures/hint_probe{args.tag}.png", dpi=200)
+    print(f"wrote results/hint{args.tag}_*_test.csv + figures/hint_probe{args.tag}.png")
 
 
 if __name__ == "__main__":
