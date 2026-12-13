@@ -101,3 +101,6 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `finetune_lum.py` | Trains a model with separate colour hints for the dark and light ends of an image. |
 | `lum_stats.py` | Compares the brightness-conditioned and global cast models. |
 | `rep_stats.py` | Statistical comparisons for the different colour representations. |
+| `questions.py` | Runs the twenty questions simulations using the cached renders and different answer noise models. |
+| `q_stats.py` | Statistical comparisons for the questions experiments. |
+| `sflip_stats.py` | Comparisons using session-matched random flip probabilities. |
