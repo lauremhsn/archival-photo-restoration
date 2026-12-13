@@ -104,3 +104,10 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `questions.py` | Runs the twenty questions simulations using the cached renders and different answer noise models. |
 | `q_stats.py` | Statistical comparisons for the questions experiments. |
 | `sflip_stats.py` | Comparisons using session-matched random flip probabilities. |
+| `fusion.py` | Tries adding DDColor's local colour to the cast output without training another model. |
+| `local_pick.py` | Uses the original photo to pick the best available output in each SLIC region. |
+| `fusion_net.py` | Trains a small UNet to predict local colour corrections. |
+| `sprc.py` | Tests a frozen ResNet18 with regression and classification residual heads. |
+| `render_auto.py` | Generates automatic outputs for residual training on the train and validation splits. |
+| `pair_stats.py` | Paired Wilcoxon tests and bootstrap confidence intervals between result files. |
+| `contact_sheet.py` | Makes side-by-side comparisons from output folders. |
