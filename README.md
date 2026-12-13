@@ -86,3 +86,4 @@ Run these from the root of the repository. For the scored experiments, we use th
 | Script | Description |
 |---|---|
 | `fetch_missing.py` | Downloads the remaining images in the split that were missed by the original ingest script. |
+| `hint_probe.py --ckpt --tag` | Runs the hint probe from #41 on a given checkpoint. Use a different tag to keep the previous results. |
