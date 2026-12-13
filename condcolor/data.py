@@ -19,6 +19,8 @@ SPLIT = Path("splits/colour_split.csv")
 AB_SCALE = 110.0
 CAST = Path("splits/cast_tokens.csv")
 TOKENS = ["cool", "neutral", "warm"]  # index len(TOKENS) = "no token"
+SHADE_CSV = Path("splits/cast_shades.csv")
+SHADES = [f"{t}_{s}" for t in TOKENS for s in ("green", "plain")]  # two shades per word (condcolor.shades)
 
 
 def split_ids(split, path=SPLIT):
@@ -26,10 +28,12 @@ def split_ids(split, path=SPLIT):
         return [r["id"] for r in csv.DictReader(f) if r["split"] == split]
 
 
-def load_tokens(path=CAST):
-    """{id: token index} from derive_tokens.py (#31): cool 0 / neutral 1 / warm 2."""
+def load_tokens(names=TOKENS):
+    """{id: token index} from derive_tokens.py (#31): cool 0 / neutral 1 / warm 2,
+    or the six shades from condcolor.shades when names is SHADES."""
+    path, col = (SHADE_CSV, "shade") if names is SHADES else (CAST, "token")
     with open(path, encoding="utf-8") as f:
-        return {r["id"]: TOKENS.index(r["token"]) for r in csv.DictReader(f)}
+        return {r["id"]: names.index(r[col]) for r in csv.DictReader(f)}
 
 
 def load_rgb(iid, size, crop="center", rng=None):

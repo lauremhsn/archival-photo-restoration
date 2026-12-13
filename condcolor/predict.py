@@ -47,16 +47,22 @@ def caption_keys(ids, mode):
     raise ValueError(mode)
 
 
-def token_keys(ids, mode, seed=693):
+def token_keys(ids, mode, seed=693, names=data.TOKENS):
     """Cast-token index per image (#32). oracle = its own label; wrong = one of the other two
-    classes, drawn with a fixed seed; none = the "no token" slot."""
-    tokens = data.load_tokens()
+    classes, drawn with a fixed seed; none = the "no token" slot. With names=data.SHADES, wrong =
+    a shade of another word, wrong_shade = the other shade of the right word."""
+    tokens = data.load_tokens(names)
     if mode == "oracle":
         return [tokens[i] for i in ids]
     if mode == "none":
-        return [len(data.TOKENS)] * len(ids)
-    if mode in data.TOKENS:  # forced: the same token for every image (#35)
-        return [data.TOKENS.index(mode)] * len(ids)
+        return [len(names)] * len(ids)
+    if mode in names:  # forced: the same token for every image (#35)
+        return [names.index(mode)] * len(ids)
+    if names is data.SHADES and mode == "wrong_shade":
+        return [tokens[i] ^ 1 for i in ids]  # shades are stored in pairs
+    if names is data.SHADES and mode == "wrong":
+        rng = np.random.RandomState(seed)
+        return [int(rng.choice([t for t in range(len(names)) if t // 2 != tokens[i] // 2])) for i in ids]
     if mode == "wrong":
         rng = np.random.RandomState(seed)
         return [int(rng.choice([t for t in range(len(data.TOKENS)) if t != tokens[i]])) for i in ids]
@@ -95,7 +101,7 @@ def main():
     ap.add_argument("ckpt")
     ap.add_argument("--split", default="test", choices=["train", "val", "test", "tier_b"])
     ap.add_argument("--captions", default="real", choices=["real", "none", "shuffled"])
-    ap.add_argument("--token", choices=["oracle", "wrong", "none", *data.TOKENS],
+    ap.add_argument("--token", choices=["oracle", "wrong", "wrong_shade", "none", *data.TOKENS, *data.SHADES],
                     help="cast token, for models trained with --tokens (#32)")
     ap.add_argument("--size", type=int, default=256)
     ap.add_argument("--out", help="default outputs/<run>_<captions>[_<token>]")
@@ -105,7 +111,11 @@ def main():
     net, c = load_model(args.ckpt, dev)
     if bool(net.n_tokens) != bool(args.token):
         raise SystemExit("--token is required for a token model and not allowed otherwise")
-    if args.split == "tier_b" and args.token in ("oracle", "wrong"):
+    names = data.SHADES if net.n_tokens == len(data.SHADES) else data.TOKENS
+    if args.token and args.token not in ("oracle", "wrong", "none", *names) \
+            and not (names is data.SHADES and args.token == "wrong_shade"):
+        raise SystemExit(f"this model's tokens are {', '.join(names)}")
+    if args.split == "tier_b" and args.token in ("oracle", "wrong", "wrong_shade"):
         raise SystemExit("Tier B has no true cast label: use --token cool|neutral|warm|none")
     suffix = f"_{args.token}" if args.token else ""
     tier = "_tier_b" if args.split == "tier_b" else ""
@@ -120,7 +130,7 @@ def main():
         table = text.load()
         ids = split_ids(args.split)
         load_img = load_truth
-    toks = token_keys(ids, args.token) if args.token else [None] * len(ids)
+    toks = token_keys(ids, args.token, names=names) if args.token else [None] * len(ids)
     for iid, key, tok in zip(ids, caption_keys(ids, args.captions), toks):
         feat, mask = table[key]
         rgb = predict_rgb(net, load_img(iid), feat, mask, args.size, dev, tok)

@@ -24,6 +24,9 @@ covers oracle / wrong / none at inference. --init-from warm-starts from an earli
 (the new token layers start as the identity, so epoch 1 behaves exactly like that model).
   python -m condcolor.train --run condunet_cast --tokens --init-from checkpoints/condunet_reflect/best.pt --epochs 15
 
+Shades: --tokens --shades uses two shades per word (splits/cast_shades.csv, condcolor.shades)
+instead of the three words; everything else is the #32 recipe.
+
 Learning curve (#26): --train-size N trains on a fixed nested subset of N train images (the first N
 of a seeded permutation, so 100 is inside 200 is inside 400). --steps S fixes the number of
 optimiser steps instead of epochs, and validation runs every ~--val-every-steps steps, so every
@@ -34,6 +37,7 @@ size gets the same training budget and the same number of checkpoints to pick fr
 import argparse
 import csv
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -90,6 +94,7 @@ def main():
     ap.add_argument("--padding", default="reflect", choices=["reflect", "zeros"],
                     help="conv padding; 'zeros' reproduces the first two runs (corner-patch artifact)")
     ap.add_argument("--tokens", action="store_true", help="cast-token conditioning (#32)")
+    ap.add_argument("--shades", action="store_true", help="with --tokens: six shades instead of three words")
     ap.add_argument("--token-dropout", type=float, default=0.2)
     ap.add_argument("--init-from", help="warm-start weights from this checkpoint (new layers stay fresh)")
     ap.add_argument("--val-every", type=int, default=2)
@@ -120,16 +125,17 @@ def main():
     if args.train_size:  # fixed permutation, so smaller subsets are nested in larger ones
         perm = np.random.RandomState(693).permutation(sorted(train_ids))
         train_ids = sorted(perm[:args.train_size].tolist())
-    tokens = data.load_tokens() if args.tokens else None
+    names = data.SHADES if args.shades else data.TOKENS
+    tokens = data.load_tokens(names) if args.tokens else None
     ds = data.ColourPairs(train_ids, table, train=True, caption_mode="real", seed=args.seed, tokens=tokens)
     dl = DataLoader(ds, batch_size=args.batch, shuffle=True, drop_last=True, collate_fn=collate,
                     num_workers=args.workers, persistent_workers=args.workers > 0)
     empty_feat, empty_mask = table[None]
 
     model_args = {"use_text": not args.no_text, "padding": args.padding,
-                  "n_tokens": len(data.TOKENS) if args.tokens else 0}
+                  "n_tokens": len(names) if args.tokens else 0}
     net = CondUNet(**model_args).to(dev)
-    no_token = len(data.TOKENS)
+    no_token = len(names)
     if args.init_from and not args.resume:
         src = torch.load(args.init_from, map_location="cpu")  # CPU: the optimiser state in it is ~250 MB
         if src["model_args"].get("padding", "zeros") != args.padding:
@@ -158,10 +164,15 @@ def main():
           f"tokens={'on, dropout ' + str(args.token_dropout) if args.tokens else 'off'}, "
           f"{len(train_ids)} train / {len(val_ids)} val, {len(dl)} steps/epoch x {args.epochs} epochs, device {dev}")
 
-    def save(path, epoch):
-        torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "epoch": epoch, "best": best,
-                    "log": rows, "rng": torch.get_rng_state(), "model_args": model_args,
-                    "run": args.run, "args": vars(args)}, path)
+    def save(path, epoch):  # write aside, flush to disk, then swap: a power cut keeps the old file
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "wb") as f:
+            torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "epoch": epoch, "best": best,
+                        "log": rows, "rng": torch.get_rng_state(), "model_args": model_args,
+                        "run": args.run, "args": vars(args)}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
 
     t0 = time.time()
     for epoch in range(start_epoch, args.epochs + 1):
