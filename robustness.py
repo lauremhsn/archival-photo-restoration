@@ -7,6 +7,9 @@ true colour original.
 
 python robustness.py
 python robustness.py --types fade noise blur --levels 0 0.5 1.0
+
+--model ours: our four pipelines (automatic, + residual, k64 cast, cast + residual) on the
+test split instead, 512px, plus a clean run. writes results/robust_pipeline_test.csv.
 """
 
 import argparse
@@ -14,6 +17,7 @@ import csv
 import os
 import sys
 import time
+import warnings
 from collections import defaultdict
 
 import matplotlib
@@ -63,14 +67,129 @@ def colorize(net, rgb_img, device):
     return np.clip(out, 0, 1)
 
 
+OURS = ["automatic", "automatic + residual", "cast (k64)", "cast + residual"]
+OURS_COLS = ["#f47230", "#f2a600", "#257de0", "#00b894"]
+
+
+def ours(args):
+    """same damage, our pipeline, test split only"""
+    import torch.nn.functional as F
+    from scipy.stats import wilcoxon
+
+    from bits import kmeans
+    from condcolor import data
+    from condcolor.protocol import load_truth, split_ids
+    from finetune_cast import hints
+    from finetune_sig17 import set_mode
+    from fusion_net import Net
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+
+    def sig17(ck):
+        net = colorizers.siggraph17(pretrained=True).to(dev)
+        net.load_state_dict(torch.load(ck, map_location=dev))
+        set_mode(net, False)
+        return net
+
+    def resnet(ck):
+        net = Net(True).to(dev)
+        net.load_state_dict(torch.load(ck, map_location=dev))
+        return net.eval()
+
+    @torch.no_grad()
+    def render(net, u8, c):
+        l_orig, l_rs = colorizers.preprocess_img(u8, HW=(256, 256))
+        h, m = hints([c])
+        rgb = np.clip(colorizers.postprocess_tens(l_orig, net(l_rs.to(dev), h.to(dev), m.to(dev)).cpu()), 0, 1)
+        return skcolor.rgb2lab(rgb)[..., 1:]
+
+    @torch.no_grad()
+    def residual(net, L, ab):
+        t = lambda x: F.interpolate(torch.from_numpy(np.ascontiguousarray(np.atleast_3d(x).transpose(2, 0, 1))).float()[None],
+                                    size=(256, 256), mode="area").to(dev)
+        _, r = net(t(L), t(ab), t(ab))
+        return ab + F.interpolate(r, size=L.shape, mode="bilinear")[0].permute(1, 2, 0).cpu().numpy()
+
+    def score(lab_t, ab):  # protocol style: truth L + our ab, gamut clip
+        rgb = np.clip(skcolor.lab2rgb(np.concatenate([lab_t[..., :1], ab], 2)), 0, 1)
+        return float(np.sqrt(((skcolor.rgb2lab(rgb)[..., 1:] - lab_t[..., 1:]) ** 2).sum(-1)).mean())
+
+    auto, cast = sig17("checkpoints/sig17ft/best.pt"), sig17("checkpoints/sig17ft_cast/best.pt")
+    r_auto, r_cast = resnet("checkpoints/fusenet_res_nodonor_auto/best.pt"), resnet("checkpoints/fusenet_res_nodonor_long/best.pt")
+    rows = list(csv.DictReader(open(data.CAST, encoding="utf-8")))
+    mean = {r["id"]: np.array([float(r["a_mean"]), float(r["b_mean"])]) for r in rows}
+    book = kmeans(np.array([mean[r["id"]] for r in rows if r["split"] == "train"]), 64)
+    ids = split_ids("test")[: args.limit or None]
+    conds = [("clean", 0.0)] + [(t, s) for t in args.types for s in args.levels]
+    print(f"{len(ids)} test photos x {len(conds)} conditions x 4 pipelines, on {dev}")
+
+    out, t0 = [], time.time()
+    for k, iid in enumerate(ids, 1):
+        im = Image.fromarray((load_truth(iid) * 255).round().astype(np.uint8))
+        im.thumbnail((args.side, args.side), Image.LANCZOS)
+        u8 = np.asarray(im)
+        lab_t = skcolor.rgb2lab(u8 / 255.0)
+        c = book[((book - mean[iid]) ** 2).sum(1).argmin()]  # the person answers from the clean photo
+        for typ, sev in conds:
+            x = u8 if typ == "clean" else degrade(u8, image_seed(args.seed, iid), [typ], sev)[0]
+            L = skcolor.rgb2lab(x / 255.0)[..., 0]
+            p_auto, p_cast = render(auto, x, None), render(cast, x, c)
+            for m, p in zip(OURS, [p_auto, residual(r_auto, L, p_auto), p_cast, residual(r_cast, L, p_cast)]):
+                out.append({"id": iid, "type": typ, "severity": sev, "model": m, "delta_e_ab": score(lab_t, p)})
+        print(f"{k}/{len(ids)} {time.time() - t0:.0f}s")
+
+    with open("results/robust_pipeline_test.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(out[0]))
+        w.writeheader()
+        w.writerows(out)
+
+    get = lambda m, t, s: np.array([r["delta_e_ab"] for r in out if r["model"] == m and r["type"] == t and r["severity"] == s])
+    print(f"\ntest dE_ab at {args.side}px, clean input: " + ", ".join(f"{m} {get(m, 'clean', 0.0).mean():.2f}" for m in OURS))
+    print("\nby damage type, severity " + " / ".join(f"{s:g}" for s in args.levels) + ":")
+    for t in args.types:
+        print(t)
+        for m in OURS:
+            v = [get(m, t, s).mean() for s in args.levels]
+            print(f"  {m}: " + " ".join(f"{x:.2f}" for x in v) + f" | slope {np.polyfit(args.levels, v, 1)[0]:+.2f}")
+    top = max(args.levels)
+    print(f"\ndoes the residual still help at severity {top:g}? (cast + residual minus cast, paired)")
+    for t in args.types:
+        d = get("cast + residual", t, top) - get("cast (k64)", t, top)
+        print(f"{t}: {d.mean():+.2f}, better on {(d < 0).sum()}/{len(d)}, p={wilcoxon(d).pvalue:.2g}")
+
+    nc = (len(args.types) + 1) // 2
+    fig, axs = plt.subplots(2, nc, figsize=(3.2 * nc, 6.4), sharey=True, squeeze=False)
+    for ax, t in zip(axs.flat, args.types):
+        for m, col in zip(OURS, OURS_COLS):
+            ax.plot(args.levels, [get(m, t, s).mean() for s in args.levels], marker="o", ms=4, lw=2, color=col, label=m)
+            ax.axhline(get(m, "clean", 0.0).mean(), color=col, lw=1, ls=":")
+        ax.set_title(t, fontsize=10)
+        ax.grid(alpha=0.25)
+        ax.set_xlabel("severity")
+    for ax in axs.flat[len(args.types):]:
+        ax.axis("off")
+    for ax in axs[:, 0]:
+        ax.set_ylabel("test dE_ab")
+    axs.flat[0].legend(fontsize=8, frameon=False)
+    fig.suptitle("our pipeline on damaged input (dotted = clean input)", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(f"{FIG_DIR}/robust_pipeline.png", dpi=180)
+    print(f"\nwrote results/robust_pipeline_test.csv and {FIG_DIR}/robust_pipeline.png")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="siggraph17", choices=["eccv16", "siggraph17"])
+    ap.add_argument("--model", default="siggraph17", choices=["eccv16", "siggraph17", "ours"])
     ap.add_argument("--types", nargs="+", default=CORE + EXTRA)
     ap.add_argument("--levels", nargs="+", type=float, default=[0.0, 0.25, 0.5, 0.75, 1.0])
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--seed", type=int, default=693)
+    ap.add_argument("--side", type=int, default=512, help="ours only")
     args = ap.parse_args()
+    if args.model == "ours":
+        warnings.filterwarnings("ignore")
+        os.makedirs(FIG_DIR, exist_ok=True)
+        return ours(args)
 
     out_csv = f"results_robustness_{args.model}.csv"
     device = "cuda" if torch.cuda.is_available() else "cpu"
