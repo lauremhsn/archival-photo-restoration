@@ -225,3 +225,7 @@ checkpoints/
 *.part
 
 outputs/
+cache/
+logs/
+tier_b_grey/
+tier_b_grey.zip
