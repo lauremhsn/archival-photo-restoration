@@ -78,3 +78,11 @@ python scripts/matson_scraper.py --max-items 3000 --random-pages --print-page-ur
 # open each URL in a browser, save it as the listed name into data/matson/raw_pages/
 python scripts/matson_scraper.py --max-items 3000 --pages-dir data/matson/raw_pages  # builds metadata.jsonl + downloads images
 ```
+
+## Experiment scripts
+
+Run these from the root of the repository. For the scored experiments, we use the same data split and scoring function in `condcolor/protocol.py`. The `*_stats.py` scripts contain the statistical comparisons.
+
+| Script | Description |
+|---|---|
+| `fetch_missing.py` | Downloads the remaining images in the split that were missed by the original ingest script. |
