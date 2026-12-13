@@ -111,3 +111,11 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `render_auto.py` | Generates automatic outputs for residual training on the train and validation splits. |
 | `pair_stats.py` | Paired Wilcoxon tests and bootstrap confidence intervals between result files. |
 | `contact_sheet.py` | Makes side-by-side comparisons from output folders. |
+| `finetune_click.py` | Trains the cast model with additional local colour clicks. |
+| `click_probe.py` | Checks how the model responds to different click colours and how far the changes spread. |
+| `region_edit.py` | Simulates local colour corrections to SLIC regions. |
+| `region_edit2.py` | Adds guided filtering, propagation to neighbouring regions and region suggestions based on model disagreement. |
+| `region_edit3.py` | Tests partial chroma replacement and two-hop propagation. |
+| `region_edit4.py` | Compares SAM and SLIC regions using the same information budget. |
+| `sam_view.py` | Generates and caches SAM regions for the Tier B examples. |
+| `bits_figure.py` | Plots test dE against the number of bits supplied for each method. |
