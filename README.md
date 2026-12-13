@@ -87,3 +87,12 @@ Run these from the root of the repository. For the scored experiments, we use th
 |---|---|
 | `fetch_missing.py` | Downloads the remaining images in the split that were missed by the original ingest script. |
 | `hint_probe.py --ckpt --tag` | Runs the hint probe from #41 on a given checkpoint. Use a different tag to keep the previous results. |
+| `bits.py` | Shifts the plain fine-tuned output using the true global cast quantised to K codewords. |
+| `regions.py` | Tests spending the same number of bits on SLIC regions instead of a single global cast. |
+| `finetune_cast.py` | Fine-tunes SIGGRAPH17 using the global cast as a dense colour hint at different quantisation levels. |
+| `cast_stats.py` | Compares trained cast conditioning with shifting the output afterwards. |
+| `cast_bestof.py` | Picks the best of 8 or 64 cast renders for each photo. Can run on different splits. |
+| `finetune_code.py` | Trains an encoder, hint decoder and SIGGRAPH17 together using a learned b-bit code. |
+| `finetune_mcl.py` | Trains K candidate hints using multiple-choice learning. Only the closest output contributes to the loss. |
+| `cache_candidates.py` | Caches candidate renders and their scores so we don't have to regenerate them for each experiment. |
+| `diversity.py` | Measures differences between candidate renders and tests picking from random subsets. |
