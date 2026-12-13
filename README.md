@@ -119,3 +119,4 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `region_edit4.py` | Compares SAM and SLIC regions using the same information budget. |
 | `sam_view.py` | Generates and caches SAM regions for the Tier B examples. |
 | `bits_figure.py` | Plots test dE against the number of bits supplied for each method. |
+| `showcase.py` | Runs a photo through cast selection, residual refinement and manual region or magic-wand corrections. |
