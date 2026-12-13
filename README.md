@@ -121,3 +121,4 @@ Run these from the root of the repository. For the scored experiments, we use th
 | `bits_figure.py` | Plots test dE against the number of bits supplied for each method. |
 | `showcase.py` | Runs a photo through cast selection, residual refinement and manual region or magic-wand corrections. |
 | `pair_stats.py --by-source / --subset` | Compare errors by source or run paired tests on photographic or hand-coloured originals separately. |
+| `explain.py` | Generates saliency maps for the automatic model and hint gain maps for the cast model. |
