@@ -1,4 +1,5 @@
-"""#44: fine-tune siggraph17 on the 456 train originals, optionally with the cast token through its hint channel."""
+"""#44: fine-tune siggraph17 on the 456 train originals, optionally with the cast token through its hint channel.
+#27: --source photo / hand trains on one kind of colour original only."""
 import argparse
 import csv
 import time
@@ -18,6 +19,13 @@ from condcolor.protocol import load_truth, split_ids
 HW = 256
 NO, YES = -0.5, 0.5
 FROZEN = ["model1", "model2", "model3", "model4"]
+
+
+def hand_coloured():
+    """ids loc describes as photos of hand-coloured prints"""
+    with open("matson.csv", encoding="utf-8") as f:
+        return {r["id"] for r in csv.DictReader(f)
+                if any(k in (r["notes"] + " " + r["medium"]).lower() for k in ("handcolor", "hand-color", "hand color"))}
 
 
 def prep(iid):
@@ -70,9 +78,12 @@ def main():
     p.add_argument("--drop", type=float, default=0.5, help="share of samples trained with no token")
     p.add_argument("--overfit", type=int, default=0, help="train on this many images only, no val, no preds")
     p.add_argument("--ntrain", type=int, default=0, help="random subset of train, for the data-size check")
+    p.add_argument("--source", default="all", choices=["all", "photo", "hand"], help="train only on photographic or only on hand-coloured originals")
     p.add_argument("--seed", type=int, default=693)
     args = p.parse_args()
     name = "sig17ft_token" if args.token else "sig17ft"
+    if args.source != "all":
+        name += f"_{args.source}"
     if args.ntrain:
         name += f"_n{args.ntrain}"
     torch.manual_seed(args.seed)
@@ -85,6 +96,9 @@ def main():
                for t in data.TOKENS]
 
     train_ids = split_ids("train")[: args.overfit or None]
+    if args.source != "all":
+        hc = hand_coloured()
+        train_ids = [i for i in train_ids if (i in hc) == (args.source == "hand")]
     if args.ntrain:
         train_ids = [str(i) for i in rng.permutation(train_ids)[: args.ntrain]]
     val_ids = [] if args.overfit else split_ids("val")
