@@ -1,9 +1,10 @@
-"""paired wilcoxon + bootstrap ci for any result csvs. usage: python pair_stats.py --split test a1 b1 a2 b2 ..."""
+"""paired wilcoxon + bootstrap ci for any result csvs. usage: python pair_stats.py --split test a1 b1 a2 b2 ...
+--subset photo / hand: only photographic or only hand-coloured originals. --by-source: single names, error by source."""
 import argparse
 import csv
 
 import numpy as np
-from scipy.stats import wilcoxon
+from scipy.stats import mannwhitneyu, wilcoxon
 
 from condcolor.protocol import split_ids
 
@@ -22,15 +23,29 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="+", help="pairs: a b, tests a minus b")
     ap.add_argument("--split", default="test")
+    ap.add_argument("--subset", choices=["photo", "hand"])
+    ap.add_argument("--by-source", action="store_true")
     a = ap.parse_args()
+    ids = split_ids(a.split)
+    if a.subset or a.by_source:
+        from finetune_sig17 import hand_coloured
+        hc = hand_coloured()
+    if a.by_source:
+        hand = np.array([i in hc for i in ids])
+        print(f"{a.split}: photographic n={(~hand).sum()}, hand-coloured n={hand.sum()}, mann-whitney")
+        for x in a.names:
+            v = load(x, a.split, ids)
+            print(f"{x}: photographic {v[~hand].mean():.2f}, hand-coloured {v[hand].mean():.2f}, p={mannwhitneyu(v[~hand], v[hand]).pvalue:.2g}")
+        return
     if len(a.names) % 2:
         raise SystemExit("give names in pairs")
-    ids = split_ids(a.split)
+    if a.subset:
+        ids = [i for i in ids if (i in hc) == (a.subset == "hand")]
     auto = {r["id"]: r["autochrome"] for r in csv.DictReader(open("splits/colour_split.csv", encoding="utf-8"))}
     na = np.array([auto[i] == "0" for i in ids])
     pairs = list(zip(a.names[::2], a.names[1::2]))
     alpha = 0.05 / len(pairs)
-    print(f"{a.split}: n={len(ids)}, {len(pairs)} tests, bonferroni alpha={alpha:.4f}")
+    print(f"{a.split}{' ' + a.subset if a.subset else ''}: n={len(ids)}, {len(pairs)} tests, bonferroni alpha={alpha:.4f}")
     for x, y in pairs:
         u, v = load(x, a.split, ids), load(y, a.split, ids)
         d = u - v
